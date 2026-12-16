@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'">
+<title>File Converter</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header class="brand">
+    <img src="assets/mark.svg" alt="" width="40" height="40">
+    <div><div class="app-name">File Converter</div><div class="app-sub">Chuyển đổi và nén tập tin ngay trên máy</div></div>
+    <div class="ver"><span id="ver"></span><button id="checkUpdate" class="link" type="button">Kiểm tra cập nhật</button></div>
+  </header>
+  <div id="updateBar" class="update" role="status" hidden>
+    <div class="update-row">
+      <span id="updateMsg"></span>
+      <span class="update-actions"><button id="updateAct" class="btn-primary" type="button" hidden></button><button id="updateClose" class="link" type="button">Đóng</button></span>
+    </div>
+    <div id="updateProg" class="bar" hidden><div id="updateFill" class="fill"></div></div>
+  </div>
+  <div id="drop" class="drop">
+    <p>Kéo thả tập tin vào đây (ảnh, video, âm thanh...)</p>
+    <button id="pick" class="btn-outline" type="button">Chọn tập tin</button>
+  </div>
+  <p id="notice" class="notice" role="status"></p>
+  <div class="head row-grid"><span>Tên tập tin</span><span>Dung lượng</span><span>Chuyển sang</span><span>Trạng thái</span><span>Nén ảnh</span><span></span></div>
+  <ul id="list"></ul>
+</main>
+<footer>
+  <div class="outdir">Lưu vào: <b id="outDir"></b> <button id="changeDir" class="btn-outline" type="button">Đổi thư mục</button></div>
+  <button id="convertAll" class="btn-primary" type="button" disabled>Chuyển đổi tất cả</button>
+</footer>
+
+<div id="popup" class="popup" role="dialog" aria-labelledby="popTitle" hidden>
+  <div id="popTitle" class="pop-title"></div>
+  <input id="popSearch" type="search" aria-label="Tìm định dạng" placeholder="Tìm định dạng...">
+  <div class="pop-body">
+    <div id="popCats" class="cats"></div>
+    <div id="popFormats" class="chips"></div>
+  </div>
+  <label class="apply"><input id="applyAll" type="checkbox"> Áp dụng cho tất cả tập tin trong danh sách</label>
+</div>
+<div id="cpop" class="popup cpop" role="dialog" aria-labelledby="cpTitle" hidden>
+  <div id="cpTitle" class="pop-title"></div>
+  <label class="apply"><input id="cpOn" type="checkbox"> Bật nén ảnh</label>
+  <div class="cp-row"><label for="cpQ">Chất lượng</label><input id="cpQ" type="range" min="30" max="95" step="5" value="75"><output id="cpQOut" for="cpQ">75%</output></div>
+  <div class="cp-row"><label for="cpMax">Thu nhỏ ảnh</label>
+    <select id="cpMax">
+      <option value="0">Giữ nguyên kích thước</option>
+      <option value="3840">Cạnh dài tối đa 3840 px</option>
+      <option value="2560">Cạnh dài tối đa 2560 px</option>
+      <option value="1920">Cạnh dài tối đa 1920 px</option>
+      <option value="1280">Cạnh dài tối đa 1280 px</option>
+      <option value="1024">Cạnh dài tối đa 1024 px</option>
+    </select></div>
+  <p class="hint">Chỉ áp dụng khi chuyển ảnh sang JPG, PNG hoặc WEBP. PNG dưới 95% sẽ giảm số màu (vẫn giữ nền trong suốt). Ảnh nén có hậu tố -nen và bị xóa thông tin EXIF.</p>
+  <label class="apply"><input id="cpAll" type="checkbox"> Áp dụng cho tất cả ảnh trong danh sách</label>
+</div>
+<script src="renderer.js"></script>
+</body>
+</html>

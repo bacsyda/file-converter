@@ -1,0 +1,13 @@
+:root {
+  --orange: #EB4300;
+  --yellow: #F8BD00;
+  --action: #C93A00;
+  --ink: #221E1B;
+  --mute: #6B635C;
+  --bg: #F7F4F0;
+  --line: #E7E1DA;
+  --success: #15803D;
+  --error: #B3261E;
+  --font: Inter, "Segoe UI", sans-serif;
+  --gradient: linear-gradient(90deg, #F8BD00, #EB4300);
+}
