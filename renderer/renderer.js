@@ -32,12 +32,15 @@ const reset = (f) => { if (f.status === 'done' || f.status === 'error') { f.stat
 
 async function addPaths(paths) {
   const msgs = [];
+  const added = [];
   for (const p of paths) {
     if (!p || files.some((f) => f.path === p)) continue;
     const info = await api.inspect(p);
     if (info.error) { msgs.push(`${p.split(/[\\/]/).pop()}: ${info.error}`); continue; }
-    files.push({ id: nextId++, ...info, target: null, compress: null, status: 'idle', percent: null, outPath: '', error: '', result: '' });
+    added.push({ id: nextId++, ...info, target: null, compress: null, status: 'idle', percent: null, outPath: '', error: '', result: '' });
   }
+  if (added.length && $('#autoClean').checked) removeWhere((f) => f.status === 'done');
+  files.push(...added);
   $('#notice').textContent = msgs.join(' · ');
   render();
 }
@@ -99,7 +102,35 @@ function render() {
     li.append(name, el('span', '', fmtSize(f.size)), fmtBtn, status, cmpBtn, actions);
     listEl.append(li);
   }
+  renderListbar();
   updateButtons();
+}
+
+function removeWhere(test) {
+  for (const f of [...files]) {
+    if (!test(f)) continue;
+    if (f.status === 'running') api.cancel(f.id);
+    files.splice(files.indexOf(f), 1);
+  }
+  if (pop.fileId && !files.some((x) => x.id === pop.fileId)) { popup.hidden = true; pop.fileId = null; }
+  if (cp.fileId && !files.some((x) => x.id === cp.fileId)) { cpop.hidden = true; cp.fileId = null; }
+}
+
+function renderListbar() {
+  const bar = $('#listbar');
+  bar.hidden = files.length === 0;
+  const done = files.filter((f) => f.status === 'done').length;
+  $('#count').textContent = `${files.length} tập tin · ${done} đã xong`;
+  $('#clearDone').disabled = done === 0;
+  $('#clearAll').disabled = files.length === 0;
+}
+
+function clearDone() { removeWhere((f) => f.status === 'done'); render(); }
+function clearAll() {
+  const pending = files.filter((f) => f.status !== 'done').length;
+  if (pending && !confirm(`Còn ${pending} tập tin chưa chuyển xong. Xóa tất cả khỏi danh sách?\n(Tập tin gốc không bị xóa khỏi máy.)`)) return;
+  removeWhere(() => true);
+  render();
 }
 
 function removeFile(f) {
@@ -124,13 +155,14 @@ function place(box, anchor) {
   box.style.top = top + 'px';
 }
 
-function openPopup(fileId, anchor) {
+async function openPopup(fileId, anchor) {
   const f = files.find((x) => x.id === fileId);
   if (!f) return;
   cpop.hidden = true; cp.fileId = null;
+  f.groups = await api.getGroups(f.ext); // dò lại LibreOffice/Calibre mỗi lần mở
   pop.fileId = fileId;
   const withTarget = f.target && f.groups.find((g) => g.formats.includes(f.target));
-  pop.cat = (withTarget || f.groups.find((g) => g.formats.length) || f.groups[0]).id;
+  pop.cat = (withTarget || f.groups.find((g) => g.formats.length || g.needs.length) || f.groups[0]).id;
   $('#popSearch').value = '';
   popup.hidden = false;
   renderPopup();
@@ -156,7 +188,8 @@ function renderPopup() {
   for (const g of f.groups) {
     const b = el('button', 'cat' + (g.id === pop.cat && !q ? ' active' : ''), g.label);
     b.type = 'button';
-    if (!g.enabled) { b.disabled = true; b.append(el('small', '', 'Sắp có')); }
+    if (!g.enabled) b.disabled = true;
+    if (g.note) b.append(el('small', '', g.note));
     b.addEventListener('click', () => { pop.cat = g.id; $('#popSearch').value = ''; renderPopup(); });
     cats.append(b);
   }
@@ -165,7 +198,16 @@ function renderPopup() {
   const list = q
     ? f.groups.flatMap((g) => g.formats).filter((x) => x.includes(q))
     : (f.groups.find((g) => g.id === pop.cat) || { formats: [] }).formats;
-  if (!list.length) chips.append(el('div', 'empty', q ? 'Không tìm thấy định dạng.' : 'Không có định dạng nào trong nhóm này cho tập tin này.'));
+  const curGroup = f.groups.find((g) => g.id === pop.cat);
+  if (!q && curGroup && curGroup.needs.length) {
+    const box = el('div', 'need');
+    box.append(el('span', '', 'Nhóm này cần ' + curGroup.note.replace('Cần cài ', '') + ' (miễn phí). Cài xong là dùng được ngay, không cần mở lại app.'));
+    const open = el('button', 'btn-outline', 'Mở trang tải ' + curGroup.note.replace('Cần cài ', '').split(' hoặc ')[0]);
+    open.type = 'button';
+    open.addEventListener('click', () => api.openTool(curGroup.needs[0]));
+    box.append(open);
+    chips.append(box);
+  } else if (!list.length) chips.append(el('div', 'empty', q ? 'Không tìm thấy định dạng.' : 'Không có định dạng nào trong nhóm này cho tập tin này.'));
   for (const x of list) {
     const c = el('button', 'chip' + (x === f.target ? ' sel' : ''), x.toUpperCase());
     c.type = 'button';
@@ -306,6 +348,10 @@ $('#updateAct').addEventListener('click', () => {
 $('#updateClose').addEventListener('click', () => { upd.state = null; renderUpdate(); });
 api.appVersion().then((v) => { $('#ver').textContent = 'Phiên bản ' + v; });
 
+$('#clearDone').addEventListener('click', clearDone);
+$('#clearAll').addEventListener('click', clearAll);
+$('#autoClean').checked = localStorage.getItem('fc.autoClean') === '1';
+$('#autoClean').addEventListener('change', (e) => localStorage.setItem('fc.autoClean', e.target.checked ? '1' : '0'));
 $('#pick').addEventListener('click', async () => addPaths(await api.pickFiles()));
 $('#changeDir').addEventListener('click', async () => { outDir = await api.pickOutDir(); $('#outDir').textContent = outDir; });
 $('#convertAll').addEventListener('click', convertAll);

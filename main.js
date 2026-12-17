@@ -1,11 +1,12 @@
 'use strict';
 const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { pathToFileURL } = require('url');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
 const heicConvert = require('heic-convert');
 const { autoUpdater } = require('electron-updater');
-const { getGroups, buildArgs, kindOf, normalize, compressArgs, COMPRESSIBLE } = require('./converters');
+const { getGroups, buildArgs, kindOf, normalize, compressArgs, COMPRESSIBLE, toolFor, loArgs } = require('./converters');
 
 let ffmpegPath = require('ffmpeg-static');
 if (app.isPackaged) ffmpegPath = ffmpegPath.replace('app.asar', 'app.asar.unpacked');
@@ -22,6 +23,98 @@ function uniquePath(dir, base, ext) {
   let p = path.join(dir, `${base}.${ext}`);
   for (let i = 1; fs.existsSync(p); i++) p = path.join(dir, `${base} (${i}).${ext}`);
   return p;
+}
+
+// ---------- Phát hiện công cụ ngoài (LibreOffice, Calibre) ----------
+const isWin = process.platform === 'win32';
+function findInPath(names) {
+  for (const dir of (process.env.PATH || '').split(path.delimiter)) {
+    if (!dir) continue;
+    for (const n of names) { const p = path.join(dir, n); if (fs.existsSync(p)) return p; }
+  }
+  return null;
+}
+const firstExisting = (list) => list.find((p) => p && fs.existsSync(p)) || null;
+function programDirs() {
+  return [process.env.ProgramFiles, process.env['ProgramFiles(x86)'],
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')].filter(Boolean);
+}
+function findLibreOffice() {
+  if (isWin) {
+    const c = [];
+    for (const d of programDirs()) c.push(path.join(d, 'LibreOffice', 'program', 'soffice.com'), path.join(d, 'LibreOffice', 'program', 'soffice.exe'));
+    return firstExisting(c) || findInPath(['soffice.com', 'soffice.exe']);
+  }
+  return findInPath(['soffice', 'libreoffice']) || firstExisting(['/Applications/LibreOffice.app/Contents/MacOS/soffice']);
+}
+function findCalibre() {
+  if (isWin) {
+    const c = [];
+    for (const d of programDirs()) c.push(path.join(d, 'Calibre2', 'ebook-convert.exe'), path.join(d, 'calibre2', 'ebook-convert.exe'));
+    return firstExisting(c) || findInPath(['ebook-convert.exe']);
+  }
+  return findInPath(['ebook-convert']) || firstExisting(['/Applications/calibre.app/Contents/MacOS/ebook-convert']);
+}
+// Dò lại mỗi lần gọi (rẻ) để cài xong là dùng được ngay, không cần mở lại app
+function detectTools() {
+  const paths = { libreoffice: findLibreOffice(), calibre: findCalibre() };
+  return { paths, flags: { libreoffice: !!paths.libreoffice, calibre: !!paths.calibre } };
+}
+const TOOL_URL = {
+  libreoffice: 'https://www.libreoffice.org/download/download-libreoffice/',
+  calibre: 'https://calibre-ebook.com/download_windows',
+};
+
+function killTree(p) {
+  if (!p) return;
+  if (isWin) { try { spawn('taskkill', ['/pid', String(p.pid), '/T', '/F'], { windowsHide: true }); } catch { /* bỏ qua */ } }
+  else p.kill();
+}
+
+// Chạy tiến trình ngoài; onOut nhận từng đoạn stdout để đọc tiến độ
+function runProc(id, exe, args, { onOut, timeoutMs = 15 * 60 * 1000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(exe, args, { windowsHide: true });
+    running.set(id, p);
+    let errTail = '';
+    let outTail = '';
+    const timer = setTimeout(() => { cancelled.add(id); killTree(p); }, timeoutMs);
+    p.stdout.on('data', (d) => { const t = d.toString(); outTail = (outTail + t).slice(-2000); if (onOut) onOut(t); });
+    p.stderr.on('data', (d) => { errTail = (errTail + d.toString()).slice(-2000); });
+    p.on('error', (e) => { clearTimeout(timer); reject(new Error('Không chạy được công cụ: ' + e.message)); });
+    p.on('close', (code) => {
+      clearTimeout(timer);
+      running.delete(id);
+      if (cancelled.has(id)) return reject(new Error('Đã hủy'));
+      if (code === 0) return resolve(outTail);
+      const lines = (errTail || outTail).trim().split(/\r?\n/).filter(Boolean);
+      reject(new Error(lines.slice(-2).join(' | ') || `Công cụ thoát với mã ${code}`));
+    });
+  });
+}
+
+async function runLibreOffice(id, exe, input, out, target, inExt) {
+  const tmpDir = fs.mkdtempSync(path.join(app.getPath('temp'), 'fc-lo-'));
+  // Hồ sơ riêng để không đụng độ với LibreOffice đang mở của người dùng
+  const profile = pathToFileURL(path.join(app.getPath('temp'), 'fc-lo-profile')).href;
+  const { pre, filter } = loArgs(target, inExt);
+  try {
+    await runProc(id, exe, [`-env:UserInstallation=${profile}`, '--headless', '--norestore', ...pre,
+      '--convert-to', filter, '--outdir', tmpDir, input], { timeoutMs: 5 * 60 * 1000 });
+    const made = fs.readdirSync(tmpDir).find((f) => f.toLowerCase().endsWith('.' + target));
+    if (!made) throw new Error('LibreOffice không tạo ra file (có thể không đọc được tập tin nguồn)');
+    fs.copyFileSync(path.join(tmpDir, made), out);
+  } finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
+}
+
+async function runCalibre(id, exe, input, out, sender) {
+  await runProc(id, exe, [input, out], {
+    onOut: (t) => {
+      const m = [...t.matchAll(/(\d{1,3})%/g)];
+      if (m.length && !sender.isDestroyed()) sender.send('progress', { id, percent: Math.min(99, Number(m[m.length - 1][1])) });
+    },
+  });
+  if (!fs.existsSync(out) || fs.statSync(out).size === 0) throw new Error('Calibre không tạo ra file');
 }
 
 function runFfmpeg(id, src, out, extraArgs, sender) {
@@ -65,34 +158,45 @@ ipcMain.handle('inspect', (_e, p) => {
     const ext = normalize(path.extname(p));
     const kind = kindOf(ext);
     if (!kind) return { error: `Chưa hỗ trợ định dạng .${ext || '?'}` };
-    return { path: p, name: path.basename(p), size: st.size, ext, kind, groups: getGroups(ext) };
+    return { path: p, name: path.basename(p), size: st.size, ext, kind, groups: getGroups(ext, detectTools().flags) };
   } catch (e) { return { error: e.message }; }
 });
 
+ipcMain.handle('get-groups', (_e, ext) => getGroups(ext, detectTools().flags));
+ipcMain.handle('open-tool', (_e, name) => { if (TOOL_URL[name]) shell.openExternal(TOOL_URL[name]); });
+
 ipcMain.handle('convert', async (e, { id, input, target, outDir, compress }) => {
   const inExt = normalize(path.extname(input));
-  // Chỉ nén khi nguồn là ảnh tĩnh và đích là JPG/PNG/WEBP
-  const doCompress = !!compress && kindOf(inExt) === 'image' && COMPRESSIBLE.has(target);
+  const tool = toolFor(inExt, target);
+  // Chỉ nén khi nguồn là ảnh tĩnh, đích là JPG/PNG/WEBP và do FFmpeg xử lý
+  const doCompress = !!compress && tool === 'ffmpeg' && kindOf(inExt) === 'image' && COMPRESSIBLE.has(target);
   let tmp = null;
   let out = null;
   try {
+    if (!tool) throw new Error('Không hỗ trợ chuyển sang định dạng này');
+    const tools = detectTools().paths;
+    if (tool !== 'ffmpeg' && !tools[tool]) throw new Error(`Chưa cài ${tool === 'calibre' ? 'Calibre' : 'LibreOffice'}`);
     fs.mkdirSync(outDir, { recursive: true });
     const base = path.basename(input, path.extname(input)) + (doCompress ? '-nen' : '');
     out = uniquePath(outDir, base, target);
-    let src = input;
-    if (inExt === 'heic') {
-      const fmt = target === 'jpg' && !doCompress ? 'JPEG' : 'PNG';
-      const buf = Buffer.from(await heicConvert({ buffer: fs.readFileSync(input), format: fmt, quality: 0.92 }));
-      if (!doCompress && (target === 'jpg' || target === 'png')) {
-        fs.writeFileSync(out, buf);
-        return { ok: true, outPath: out, inSize: fs.statSync(input).size, outSize: fs.statSync(out).size };
+    if (tool === 'libreoffice') await runLibreOffice(id, tools.libreoffice, input, out, target, inExt);
+    else if (tool === 'calibre') await runCalibre(id, tools.calibre, input, out, e.sender);
+    else {
+      let src = input;
+      if (inExt === 'heic') {
+        const fmt = target === 'jpg' && !doCompress ? 'JPEG' : 'PNG';
+        const buf = Buffer.from(await heicConvert({ buffer: fs.readFileSync(input), format: fmt, quality: 0.92 }));
+        if (!doCompress && (target === 'jpg' || target === 'png')) {
+          fs.writeFileSync(out, buf);
+          return { ok: true, outPath: out, inSize: fs.statSync(input).size, outSize: fs.statSync(out).size };
+        }
+        tmp = path.join(app.getPath('temp'), `conv-${id}-${Date.now()}.png`);
+        fs.writeFileSync(tmp, buf);
+        src = tmp;
       }
-      tmp = path.join(app.getPath('temp'), `conv-${id}-${Date.now()}.png`);
-      fs.writeFileSync(tmp, buf);
-      src = tmp;
+      const args = doCompress ? compressArgs(target, compress.quality, compress.maxSide) : buildArgs(target, inExt);
+      await runFfmpeg(id, src, out, args, e.sender);
     }
-    const args = doCompress ? compressArgs(target, compress.quality, compress.maxSide) : buildArgs(target, inExt);
-    await runFfmpeg(id, src, out, args, e.sender);
     return { ok: true, outPath: out, inSize: fs.statSync(input).size, outSize: fs.statSync(out).size };
   } catch (err) {
     if (out) { try { fs.unlinkSync(out); } catch { /* chưa tạo */ } }
@@ -106,7 +210,7 @@ ipcMain.handle('convert', async (e, { id, input, target, outDir, compress }) => 
 
 ipcMain.handle('cancel', (_e, id) => {
   const p = running.get(id);
-  if (p) { cancelled.add(id); p.kill(); }
+  if (p) { cancelled.add(id); killTree(p); }
 });
 
 ipcMain.handle('pick-files', async () => {
@@ -177,4 +281,4 @@ app.whenReady().then(() => {
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
-app.on('window-all-closed', () => { for (const p of running.values()) p.kill(); app.quit(); });
+app.on('window-all-closed', () => { for (const p of running.values()) killTree(p); app.quit(); });

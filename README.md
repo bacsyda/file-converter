@@ -9,10 +9,20 @@ npm start
 ```
 
 ## Định dạng hiện có
-- Hình ảnh: PNG, JPG, WEBP, BMP, TIFF, ICO, GIF (đọc thêm HEIC/HEIF)
-- Âm thanh: MP3, WAV, OGG, OPUS, M4A, FLAC
-- Video: MP4, WEBM, MOV, AVI, MKV, WMV, FLV (video sang âm thanh hoặc GIF cũng được)
-- Tài liệu, EBook, Vector, CAD: đang hiện "Sắp có" (giai đoạn 2 và 3). Thêm định dạng mới: sửa `converters.js`.
+**Do app tự xử lý (FFmpeg đóng gói sẵn):**
+- Hình ảnh: PNG, JPG, WEBP, AVIF, BMP, TIFF, ICO, GIF, TGA, PCX, JP2, PPM (đọc thêm HEIC/HEIF)
+- Âm thanh: MP3, WAV, OGG, OPUS, M4A, FLAC, AAC, AIFF, WMA, AC3, MP2, AMR, MKA
+- Video: MP4, WEBM, MOV, AVI, MKV, WMV, FLV, MPEG, 3GP, M4V, TS, OGV, SWF (video sang âm thanh hoặc GIF cũng được)
+
+**Cần cài thêm công cụ miễn phí (app tự dò, cài xong dùng được ngay, không cần mở lại app):**
+- Tài liệu, cần [LibreOffice](https://www.libreoffice.org/download/download-libreoffice/): DOC, DOCX, ODT, RTF, TXT, HTML, PDF. Ngoài ra ảnh (PNG, JPG, BMP, TIFF, GIF, WEBP) sang PDF.
+- EBook, cần [Calibre](https://calibre-ebook.com/download_windows): EPUB, MOBI, AZW3, FB2, PDB, LRF, RB, SNB, TCR. Từ ebook còn chuyển được sang PDF, DOCX, TXT, RTF; từ PDF sang ebook, TXT, DOCX, RTF (chất lượng PDF sang văn bản tùy file).
+- Vector, CAD: đang hiện "Sắp có" (giai đoạn 3).
+
+Muốn thêm định dạng: sửa `converters.js` (danh sách `GROUPS`, bảng `*_ARGS` và hàm `routeTable`).
+
+## Dọn danh sách
+Trên danh sách có thanh công cụ: **Xóa file đã xong**, **Xóa tất cả** (hỏi lại nếu còn file chưa chuyển xong; chỉ xóa khỏi danh sách, không xóa file trên máy), và ô tích **Tự xóa file đã xong khi thêm file mới** (app nhớ lựa chọn này).
 
 ## Nén ảnh (ngay trong bước chuyển đổi)
 Mỗi dòng có nút **Nén**: bật nén, chỉnh chất lượng (30-95%) và giới hạn cạnh dài, hoặc tích "Áp dụng cho tất cả ảnh". Chỉ dùng được khi nguồn là ảnh và đích là JPG, PNG hoặc WEBP (muốn chỉ nén thì chọn lại cùng định dạng). Ảnh nén có hậu tố `-nen`, không ghi đè ảnh gốc, bị xóa EXIF. PNG dưới 95% sẽ giảm số màu (giữ nền trong suốt).
@@ -68,4 +78,6 @@ npm run release
 - Không đổi `appId` trong `package.json` sau khi đã phát hành, vì sẽ làm hỏng đường cập nhật.
 
 ## Lưu ý khác
-- Ảnh trong suốt sang JPG sẽ có nền đen. GIF động sang PNG/JPG chỉ lấy khung hình đầu. AVIF chưa hỗ trợ.
+- Ảnh trong suốt sang JPG sẽ có nền đen. GIF động sang PNG/JPG chỉ lấy khung hình đầu.
+- Tài liệu .doc cũ không chuyển thẳng sang ebook được (Calibre không đọc .doc): hãy chuyển sang DOCX trước.
+- Xuất PDF từ ebook bằng Calibre cần máy có Calibre cài đầy đủ (không chạy được khi dùng quyền admin trên Linux).

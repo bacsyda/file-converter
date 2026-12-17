@@ -4,6 +4,8 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('api', {
   pathForFile: (file) => webUtils.getPathForFile(file),
   pickFiles: () => ipcRenderer.invoke('pick-files'),
+  getGroups: (ext) => ipcRenderer.invoke('get-groups', ext),
+  openTool: (name) => ipcRenderer.invoke('open-tool', name),
   inspect: (p) => ipcRenderer.invoke('inspect', p),
   getOutDir: () => ipcRenderer.invoke('get-out-dir'),
   pickOutDir: () => ipcRenderer.invoke('pick-out-dir'),

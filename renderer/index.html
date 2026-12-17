@@ -21,10 +21,17 @@
     <div id="updateProg" class="bar" hidden><div id="updateFill" class="fill"></div></div>
   </div>
   <div id="drop" class="drop">
-    <p>Kéo thả tập tin vào đây (ảnh, video, âm thanh...)</p>
+    <p>Kéo thả tập tin vào đây (ảnh, video, âm thanh, tài liệu, ebook...)</p>
     <button id="pick" class="btn-outline" type="button">Chọn tập tin</button>
   </div>
   <p id="notice" class="notice" role="status"></p>
+  <div id="listbar" class="listbar" hidden>
+    <span id="count"></span>
+    <label class="auto"><input id="autoClean" type="checkbox"> Tự xóa file đã xong khi thêm file mới</label>
+    <span class="spacer"></span>
+    <button id="clearDone" class="link" type="button">Xóa file đã xong</button>
+    <button id="clearAll" class="link" type="button">Xóa tất cả</button>
+  </div>
   <div class="head row-grid"><span>Tên tập tin</span><span>Dung lượng</span><span>Chuyển sang</span><span>Trạng thái</span><span>Nén ảnh</span><span></span></div>
   <ul id="list"></ul>
 </main>
